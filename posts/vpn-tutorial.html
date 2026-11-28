@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>my vpn adventure :: my weird corner of the web</title>
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>*~ my weird corner of the web ~*</h1>
+
+      <div class="box">
+        <h2>figuring out a vpn setup with openvpn (it took a while lol)</h2>
+        <p class="meta">
+          posted 2026-11-28 • <span class="tag">vpn</span
+          ><span class="tag">linux</span>
+        </p>
+
+        <p>
+          hey! so i recently set up proton vpn manually using openvpn on my
+          artix machine. mainly because i wanted a little on/off button in my
+          waybar instead of opening an app every time. here's how it went, hope
+          it helps someone.
+        </p>
+
+        <h3>getting the login details</h3>
+        <p>
+          first thing i learned: proton gives you a separate username and
+          password just for openvpn, found in
+          <a href="https://account.protonvpn.com">account.protonvpn.com</a> →
+          Account → OpenVPN username. at first i thought my normal login wasn't
+          working and got confused for a bit. also, adding <code>+f1</code> to
+          the end of the username turns on their malware blocking, and
+          <code>+f2</code> blocks ads too. kind of neat.
+        </p>
+
+        <h3>downloading the config files</h3>
+        <p>
+          under Downloads on the same site you can grab .ovpn files. just make
+          sure to pick GNU/Linux as the platform (the site warns you about dns
+          leaks otherwise) and UDP as the protocol, it's usually faster. i
+          grabbed a few different countries to mess around with — canada,
+          switzerland, japan, norway and netherlands, whatever's free basically.
+        </p>
+
+        <h3>the first error</h3>
+        <p>so my first connection attempt failed with this:</p>
+        <pre>
+Options error: --up script fails with '/etc/openvpn/update-resolv-conf':
+No such file or directory (errno=2)</pre
+        >
+        <p>
+          turns out the .ovpn files try to run a dns helper script that comes
+          with systemd setups, and artix doesn't have it. the fix is pretty
+          simple though — just open each .ovpn file and comment out the lines
+          that look like this:
+        </p>
+        <pre>
+up /etc/openvpn/update-resolv-conf
+down /etc/openvpn/update-resolv-conf</pre
+        >
+        <p>
+          a quick sed command does all the files at once. dns still worked fine
+          for me after that, so i didn't bother with anything fancier.
+        </p>
+
+        <h3>saving the password so i stop retyping it</h3>
+        <p>you can put the credentials in a file and point the config at it:</p>
+        <pre>
+echo "user" > ~/vpn/auth.txt
+echo "pass" >> ~/vpn/auth.txt
+chmod 600 ~/vpn/auth.txt</pre
+        >
+        <p>
+          then add a line like
+          <code>auth-user-pass /home/YOURUSER/vpn/auth.txt</code> to each
+          config. one thing worth mentioning: don't commit that file to git. i
+          had to add <code>*.ovpn</code> and <code>auth.txt</code> to my
+          .gitignore just to be safe.
+        </p>
+
+        <h3>random server for fun</h3>
+        <p>
+          since i downloaded a bunch of countries, i figured why not just pick a
+          random one each time:
+        </p>
+        <pre>
+CFG=$(find ~/vpn -name "*.ovpn" | shuf -n 1)
+sudo openvpn --config "$CFG" --daemon --log /tmp/openvpn.log</pre
+        >
+        <p>
+          it's a small thing but connecting to a random country each time is
+          kind of fun.
+        </p>
+
+        <h3>making the toggle work without passwords</h3>
+        <p>
+          openvpn needs root to run, but waybar runs as a normal user. typing
+          the password in a popup every single time got old fast, so i added a
+          small sudoers entry for just that one binary:
+        </p>
+        <pre>
+# /etc/sudoers.d/openvpn
+YOURUSER ALL=(root) NOPASSWD: /usr/bin/openvpn</pre
+        >
+        <p>
+          i was a bit nervous editing sudoers at first, but scoping it to a
+          single command seems reasonable enough.
+        </p>
+
+        <h3>the waybar button</h3>
+        <p>
+          the status script is pretty simple. the main gotcha was that waybar
+          needs <code>"return-type": "json"</code> in the module config,
+          otherwise it just prints the curly brackets on screen, which i
+          definitely did not do on purpose:
+        </p>
+        <pre>
+#!/bin/bash
+if pgrep -x openvpn > /dev/null; then
+    echo '{"text": "LOCK on", "class": "on"}'
+else
+    echo '{"text": "LOCK off", "class": "off"}'
+fi</pre
+        >
+        <p>
+          then some css gives it a green background when it's on and gray when
+          it's off. checks every few seconds. it's not much but i like it.
+        </p>
+
+        <h3>did it work?</h3>
+        <p>
+          yeah! checked with <code>curl ifconfig.me</code> and instead of my
+          normal ip it shows some server in another country. good enough for me.
+        </p>
+
+        <h3>things i learned</h3>
+        <ul>
+          <li>
+            most vpn tutorials online assume systemd, which artix doesn't use,
+            so things go sideways in small ways
+          </li>
+          <li>the shuf command is really handy</li>
+          <li>
+            waybar modules are easy once you know about the json return type
+          </li>
+        </ul>
+
+        <p>
+          anyway that's it, thanks for reading.
+          <a href="../index.html">&lt;&lt; back to the homepage</a>
+        </p>
+      </div>
+
+      <footer>
+        <p>© 2026 alt</p>
+      </footer>
+    </div>
+  </body>
+</html>
