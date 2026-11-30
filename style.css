@@ -1,5 +1,5 @@
 :root {
-  --bg: #0d0d1a;
+  --bg: #020209;
   --fg: #c8ffc8;
   --accent: #ff77ff;
   --link: #7fd4ff;
@@ -21,7 +21,7 @@ body {
     radial-gradient(2px 2px at 160px 150px, #fff 50%, transparent 51%);
   background-size: 250px 250px;
   color: var(--fg);
-  font-family: "Comic Sans MS", "Times New Roman", serif;
+  font-family: "JetBrains Mono", "Fira Code", "Courier New", monospace;
   text-align: center;
 }
 
