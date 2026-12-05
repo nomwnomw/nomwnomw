@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>
+      nomwnomw :: building a tiny e2e chat thing with supabase (whisp)
+    </title>
+    <link rel="stylesheet" href="../style.css" />
+  </head>
+  <body>
+    <div class="wrap">
+      <div class="box">
+        <h2>building a tiny e2e chat thing with supabase (whisp)</h2>
+        <p class="meta">
+          posted 2026-12-05 • <span class="tag">web</span
+          ><span class="tag">crypto</span><span class="tag">supabase</span>
+        </p>
+
+        <p>
+          hey! so i wanted an easy way to throw text between my devices without
+          logging into anything. no accounts, no apps — just "here's a link,
+          open it, we're chatting". the catch: it still had to be private, so
+          plain pastebin-style stuff was out. ended up building a single html
+          file called whisp. here's how it works.
+        </p>
+
+        <h3>the idea: no auth, just a secret link</h3>
+        <p>
+          the trick for "no auth but still private" is to swap authentication
+          for a <em>shared secret</em>. when you create a room, the browser
+          generates 128 random bits and sticks them in the link:
+        </p>
+        <pre>https://mysite.example/#/chat?r=room-j8Kf2...</pre>
+        <p>
+          that link <em>is</em> the password. whoever has it can join. nobody
+          else can even decrypt what's in there, because...
+        </p>
+
+        <h3>encrypting in the browser</h3>
+        <p>
+          every message is encrypted with AES-256-GCM <em>before</em> it leaves
+          the page, using a key derived from that link secret with HKDF. the web
+          crypto api makes this surprisingly short:
+        </p>
+        <pre>
+const raw = await crypto.subtle.importKey(
+    "raw", new TextEncoder().encode(secretStr), "HKDF", false, ["deriveKey"]);
+const key = await crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(0),
+      info: new TextEncoder().encode("whisp-v1") },
+    raw, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);</pre
+        >
+        <p>then each message gets a fresh random iv and gets sealed:</p>
+        <pre>
+const iv = crypto.getRandomValues(new Uint8Array(12));
+const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, bytes);
+// sent as base64url(iv) + "." + base64url(ct)</pre
+        >
+        <p>
+          so supabase — and their logs, and anyone who breaks into their db —
+          only ever sees opaque blobs. they can't read a word.
+        </p>
+
+        <h3>supabase as a dumb pipe</h3>
+        <p>
+          live messages ride on supabase realtime broadcast channels, and
+          history gets stored as ciphertext in one small table:
+        </p>
+        <pre>
+create table public.whisp_messages (
+  id         uuid primary key default gen_random_uuid(),
+  topic      text   not null,
+  cipher     text   not null,  -- encrypted garbage, that's the point
+  sender     uuid   not null,
+  created_at timestamptz not null default now()
+);</pre
+        >
+        <p>
+          with row level security letting anon do exactly three things: select,
+          insert, delete on that one table. nothing else. no auth providers, no
+          user tables, nothing.
+        </p>
+        <p>
+          one gotcha i hit: a 401 on every request and it turned out the
+          <code>public</code> schema wasn't exposed in project settings → data
+          api. flipped that on and everything just worked. very annoying to
+          debug, very obvious in hindsight.
+        </p>
+
+        <h3>why store ciphertext at all?</h3>
+        <p>
+          because i wanted messages to survive between sessions. if device a
+          sends "hi" and nobody's around, then device b joins a day later, it
+          fetches the stored rows, decrypts them locally, and replays them with
+          timestamps. feels like the conversation was just... paused.
+        </p>
+
+        <h3>the close button</h3>
+        <p>
+          anyone in the room can close it for everyone: it deletes every stored
+          row for that topic, broadcasts a kill signal, and every connected
+          device wipes its transcript and gets kicked to the lobby. not a
+          "leave" button — a "this conversation never happened" button.
+        </p>
+
+        <h3>the retro look</h3>
+        <p>
+          styled to match this site — courier, amber on dark, double-rule
+          borders, blinking cursor in the footer. two pages via hash routing: a
+          lobby to create/join, and the chat itself. no frameworks, no build
+          step, one file.
+        </p>
+
+        <h3>the honest part: what it can't do</h3>
+        <p>
+          i put a whole threat-model section in the readme because i'd rather be
+          upfront than pretend it's signal. the big ones:
+        </p>
+        <ul>
+          <li>
+            the room secret doubles as the channel name, so a
+            <em>malicious</em> supabase could derive the key from the stored
+            topic. protects against honest-but-curious, not against evil.
+          </li>
+          <li>
+            no forward secrecy — leak the link once, everything decryptable.
+          </li>
+          <li>no sender identity. link holders can impersonate each other.</li>
+          <li>
+            whoever serves the html controls the crypto code, same as every
+            browser crypto app ever.
+          </li>
+        </ul>
+        <p>
+          for texting between my own devices it's exactly right. for anything
+          actually sensitive: use signal.
+        </p>
+
+        <h3>things i learned</h3>
+        <ul>
+          <li>the web crypto api is way less painful than expected</li>
+          <li>
+            supabase realtime needs an rls policy on
+            <code>realtime.messages</code> now even for anon channels — took me
+            a minute to figure out why nothing connected
+          </li>
+          <li>base64url exists and saves you from +/= headaches in urls</li>
+          <li>
+            "no auth" designs are really "the url is the auth" designs, and
+            that's okay as long as you say it out loud
+          </li>
+        </ul>
+
+        <p>
+          anyway that's it, thanks for reading.
+          <a href="../index.html">&lt;&lt; back to the homepage</a>
+        </p>
+      </div>
+
+      <footer>
+        <p>© 2026 nomwnomw</p>
+      </footer>
+    </div>
+  </body>
+</html>
